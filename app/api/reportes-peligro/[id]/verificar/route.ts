@@ -4,6 +4,12 @@ import prisma from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
+interface ImagenVerificacion {
+    url: string;
+    publicId: string;
+    [key: string]: string;
+}
+
 // PATCH - Verificar un reporte de peligro (último paso antes del cierre completo)
 export async function PATCH(
     request: NextRequest,
@@ -19,7 +25,24 @@ export async function PATCH(
         const { id } = await params;
         const reporteId = parseInt(id);
         const body = await request.json();
-        const { comentarioVerificacion, imagenVerificacion } = body;
+        const { comentarioVerificacion, imagenVerificacion, imagenesVerificacion } = body;
+
+        let imagenesVerificacionValidadas: ImagenVerificacion[] | null = null;
+        if (imagenesVerificacion !== undefined && imagenesVerificacion !== null) {
+            if (!Array.isArray(imagenesVerificacion)) {
+                return NextResponse.json({ error: 'Formato de imágenes inválido' }, { status: 400 });
+            }
+            const esValido = imagenesVerificacion.every(
+                (img: ImagenVerificacion) => img && typeof img.url === 'string' && img.url.length > 0 && typeof img.publicId === 'string'
+            );
+            if (!esValido) {
+                return NextResponse.json({ error: 'Formato de imágenes inválido' }, { status: 400 });
+            }
+            if (imagenesVerificacion.length > 6) {
+                return NextResponse.json({ error: 'Máximo 6 imágenes de verificación' }, { status: 400 });
+            }
+            imagenesVerificacionValidadas = imagenesVerificacion;
+        }
 
         // Verificar que el reporte existe y el usuario es el responsable de verificación
         const reporte = await prisma.reportePeligro.findUnique({
@@ -53,7 +76,8 @@ export async function PATCH(
                 estado: 'CERRADO',
                 fechaVerificacion: new Date(),
                 comentarioVerificacion,
-                imagenVerificacion,
+                imagenVerificacion: imagenesVerificacionValidadas?.[0]?.url || imagenVerificacion || null,
+                imagenesVerificacion: imagenesVerificacionValidadas || undefined,
             },
             include: {
                 creadoPor: {

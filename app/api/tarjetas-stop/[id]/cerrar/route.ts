@@ -4,6 +4,12 @@ import prisma from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 
+interface ImagenCierre {
+    url: string;
+    publicId: string;
+    [key: string]: string;
+}
+
 // PATCH - Cerrar una tarjeta stop
 export async function PATCH(
     request: NextRequest,
@@ -19,7 +25,24 @@ export async function PATCH(
         const { id } = await params;
         const tarjetaId = parseInt(id);
         const body = await request.json();
-        const { comentarioCierre, imagenCierre } = body;
+        const { comentarioCierre, imagenCierre, imagenesCierre } = body;
+
+        let imagenesCierreValidadas: ImagenCierre[] | null = null;
+        if (imagenesCierre !== undefined && imagenesCierre !== null) {
+            if (!Array.isArray(imagenesCierre)) {
+                return NextResponse.json({ error: 'Formato de imágenes inválido' }, { status: 400 });
+            }
+            const esValido = imagenesCierre.every(
+                (img: ImagenCierre) => img && typeof img.url === 'string' && img.url.length > 0 && typeof img.publicId === 'string'
+            );
+            if (!esValido) {
+                return NextResponse.json({ error: 'Formato de imágenes inválido' }, { status: 400 });
+            }
+            if (imagenesCierre.length > 6) {
+                return NextResponse.json({ error: 'Máximo 6 imágenes de cierre' }, { status: 400 });
+            }
+            imagenesCierreValidadas = imagenesCierre;
+        }
 
         // Verificar que la tarjeta existe y el usuario es el responsable
         const tarjeta = await prisma.tarjetaStop.findUnique({
@@ -44,7 +67,8 @@ export async function PATCH(
                 estado: 'CERRADO',
                 fechaCierre: new Date(),
                 comentarioCierre,
-                imagenCierre: imagenCierre || null,
+                imagenCierre: imagenesCierreValidadas?.[0]?.url || imagenCierre || null,
+                imagenesCierre: imagenesCierreValidadas || undefined,
             },
             include: {
                 creadoPor: {

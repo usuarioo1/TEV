@@ -17,6 +17,7 @@ interface TimelineEvent {
     };
     status?: string;
     image?: string | null;
+    images?: Array<{ url: string; publicId: string }> | null;
     comment?: string | null;
     formDetails?: FormDetailItem[];
     type: 'creation' | 'assignment' | 'status_change' | 'verification' | 'closure';
@@ -182,21 +183,31 @@ const AlertTimeline: React.FC<AlertTimelineProps> = ({ events }) => {
                                                 </div>
                                             </div>
                                         )}
-                                        {event.image && (
+                                        {(event.images?.length || event.image) && (
                                             <div className="mt-2">
                                                 <p className="text-xs font-medium text-gray-600 mb-1">Evidencia:</p>
-                                                <a
-                                                    href={event.image}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-block"
-                                                >
-                                                    <img
-                                                        src={event.image}
-                                                        alt="Evidencia"
-                                                        className="h-32 w-auto rounded border border-gray-300 hover:opacity-75 transition-opacity"
-                                                    />
-                                                </a>
+                                                <div className="flex flex-wrap gap-2">
+                                                    {(() => {
+                                                        const lista = event.images?.length
+                                                            ? event.images
+                                                            : [{ url: event.image!, publicId: '' }];
+                                                        return lista.map((img, idx) => (
+                                                            <a
+                                                                key={idx}
+                                                                href={img.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="inline-block"
+                                                            >
+                                                                <img
+                                                                    src={img.url}
+                                                                    alt={`Evidencia ${idx + 1}`}
+                                                                    className="h-32 w-32 object-cover rounded border border-gray-300 hover:opacity-75 transition-opacity"
+                                                                />
+                                                            </a>
+                                                        ));
+                                                    })()}
+                                                </div>
                                             </div>
                                         )}
                                     </div>

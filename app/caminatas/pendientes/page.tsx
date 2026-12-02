@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import ImageGallery from '@/components/caminatas/ImageGallery';
 import { compressImage, safeResponseJson } from '@/lib/upload';
 
 interface Usuario {
@@ -37,6 +38,7 @@ interface ReportePeligro {
     fechaCierre?: string;
     comentarioCierre?: string;
     imagenCierre?: string;
+    imagenesCierre?: Array<{ url: string; publicId: string }> | null;
     fechaVerificacion?: string;
     comentarioVerificacion?: string;
     imagenVerificacion?: string;
@@ -54,6 +56,7 @@ interface TarjetaStop {
     fechaCierre?: string;
     comentarioCierre?: string;
     imagenCierre?: string;
+    imagenesCierre?: Array<{ url: string; publicId: string }> | null;
     datos: any;
     creadoPor: Usuario;
     responsableCierre?: Usuario;
@@ -102,11 +105,81 @@ export default function AlertasPendientesPage() {
     const [comentarioCierre, setComentarioCierre] = useState('');
     const [comentarioVerificacion, setComentarioVerificacion] = useState('');
     const [responsableVerificacionId, setResponsableVerificacionId] = useState('');
-    const [imagenCierre, setImagenCierre] = useState<File | null>(null);
-    const [imagenVerificacion, setImagenVerificacion] = useState<File | null>(null);
+    const [imagenesVerificacion, setImagenesVerificacion] = useState<{ file: File; previewUrl: string }[]>([]);
+
+    const MAX_IMAGENES_VERIFICACION = 6;
+
+    const handleImagenesVerificacionChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+
+        const nuevas = files.map(file => ({
+            file,
+            previewUrl: URL.createObjectURL(file),
+        }));
+        const acumuladas = [...imagenesVerificacion, ...nuevas];
+
+        if (acumuladas.length > MAX_IMAGENES_VERIFICACION) {
+            const excedentes = acumuladas.slice(MAX_IMAGENES_VERIFICACION);
+            excedentes.forEach(f => URL.revokeObjectURL(f.previewUrl));
+            setImagenesVerificacion(acumuladas.slice(0, MAX_IMAGENES_VERIFICACION));
+        } else {
+            setImagenesVerificacion(acumuladas);
+        }
+
+        // Permitir volver a seleccionar el mismo archivo
+        e.target.value = '';
+    };
+
+    const removeImagenVerificacion = (index: number) => {
+        const imagen = imagenesVerificacion[index];
+        if (imagen) URL.revokeObjectURL(imagen.previewUrl);
+        setImagenesVerificacion(imagenesVerificacion.filter((_, i) => i !== index));
+    };
+
+    const limpiarImagenesVerificacion = () => {
+        imagenesVerificacion.forEach(f => URL.revokeObjectURL(f.previewUrl));
+        setImagenesVerificacion([]);
+    };
+    const [imagenesCierre, setImagenesCierre] = useState<{ file: File; previewUrl: string }[]>([]);
     const [submitting, setSubmitting] = useState(false);
     const [devolviendo, setDevolviendo] = useState<ReportePeligro | null>(null);
     const [motivoDevolucion, setMotivoDevolucion] = useState('');
+
+    const MAX_IMAGENES_CIERRE = 6;
+
+    const handleImagenesCierreChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+
+        const nuevas = files.map(file => ({
+            file,
+            previewUrl: URL.createObjectURL(file),
+        }));
+        const acumuladas = [...imagenesCierre, ...nuevas];
+
+        if (acumuladas.length > MAX_IMAGENES_CIERRE) {
+            const excedentes = acumuladas.slice(MAX_IMAGENES_CIERRE);
+            excedentes.forEach(f => URL.revokeObjectURL(f.previewUrl));
+            setImagenesCierre(acumuladas.slice(0, MAX_IMAGENES_CIERRE));
+        } else {
+            setImagenesCierre(acumuladas);
+        }
+
+        // Permitir volver a seleccionar el mismo archivo
+        e.target.value = '';
+    };
+
+    const removeImagenCierre = (index: number) => {
+        const imagen = imagenesCierre[index];
+        if (imagen) URL.revokeObjectURL(imagen.previewUrl);
+        setImagenesCierre(imagenesCierre.filter((_, i) => i !== index));
+    };
+
+    const limpiarImagenesCierre = () => {
+        imagenesCierre.forEach(f => URL.revokeObjectURL(f.previewUrl));
+        setImagenesCierre([]);
+    };
 
     useEffect(() => {
         fetchAlertas();
@@ -131,10 +204,16 @@ export default function AlertasPendientesPage() {
         if (!cerrarId || !tipo || loading) return;
         if (tipo === 'reporte') {
             const item = alertas.pendientes.reportes.find((r: any) => r.id === Number(cerrarId));
-            if (item) setSelectedItem({ type: 'reporte', item });
+            if (item) {
+                limpiarImagenesCierre();
+                setSelectedItem({ type: 'reporte', item });
+            }
         } else if (tipo === 'tarjeta') {
             const item = alertas.pendientes.tarjetas.find((t: any) => t.id === Number(cerrarId));
-            if (item) setSelectedItem({ type: 'tarjeta', item });
+            if (item) {
+                limpiarImagenesCierre();
+                setSelectedItem({ type: 'tarjeta', item });
+            }
         }
     }, [loading, searchParams]);
 
@@ -195,10 +274,13 @@ export default function AlertasPendientesPage() {
         setSubmitting(true);
         try {
             let imagenCierreUrl = null;
+            let imagenesCierreSubidas: Array<{ url: string; publicId: string }> = [];
 
-            // Si hay imagen, comprimirla y subirla a Cloudinary primero
-            if (imagenCierre) {
-                const base64Image = await compressImage(imagenCierre, { maxWidth: 1280, quality: 0.8 });
+            // Si hay imágenes, comprimirlas y subirlas a Cloudinary primero
+            if (imagenesCierre.length > 0) {
+                const base64Images = await Promise.all(
+                    imagenesCierre.map(img => compressImage(img.file, { maxWidth: 1280, quality: 0.8 }))
+                );
 
                 const uploadResponse = await fetch('/api/upload', {
                     method: 'POST',
@@ -206,16 +288,17 @@ export default function AlertasPendientesPage() {
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify({
-                        images: [base64Image],
+                        images: base64Images,
                         folder: 'caminatas/cierres-alertas',
                     }),
                 });
 
-                const uploadResult = await safeResponseJson<{ images: Array<{ url: string }> }>(uploadResponse);
-                if (!uploadResult.ok || !uploadResult.data?.images?.[0]?.url) {
-                    throw new Error(uploadResult.error || 'Error al subir imagen de cierre');
+                const uploadResult = await safeResponseJson<{ images: Array<{ url: string; publicId: string }> }>(uploadResponse);
+                if (!uploadResult.ok || !uploadResult.data?.images?.length) {
+                    throw new Error(uploadResult.error || 'Error al subir imágenes de cierre');
                 }
 
+                imagenesCierreSubidas = uploadResult.data.images;
                 imagenCierreUrl = uploadResult.data.images[0].url;
             }
 
@@ -226,7 +309,8 @@ export default function AlertasPendientesPage() {
             // Construir el body - incluir responsableVerificacionId solo para reportes
             const bodyData: any = {
                 comentarioCierre,
-                imagenCierre: imagenCierreUrl
+                imagenCierre: imagenCierreUrl,
+                imagenesCierre: imagenesCierreSubidas
             };
 
             if (selectedItem.type === 'reporte') {
@@ -247,7 +331,7 @@ export default function AlertasPendientesPage() {
                     : 'Tarjeta cerrada exitosamente');
                 setSelectedItem(null);
                 setComentarioCierre('');
-                setImagenCierre(null);
+                limpiarImagenesCierre();
                 setResponsableVerificacionId('');
 
                 if (isQueryDrivenFlow || selectedItem.type === 'tarjeta') {
@@ -277,10 +361,13 @@ export default function AlertasPendientesPage() {
         setSubmitting(true);
         try {
             let imagenVerificacionUrl = null;
+            let imagenesVerificacionSubidas: Array<{ url: string; publicId: string }> = [];
 
-            // Si hay imagen, comprimirla y subirla a Cloudinary primero
-            if (imagenVerificacion) {
-                const base64Image = await compressImage(imagenVerificacion, { maxWidth: 1280, quality: 0.8 });
+            // Si hay imágenes, comprimirlas y subirlas a Cloudinary primero
+            if (imagenesVerificacion.length > 0) {
+                const base64Images = await Promise.all(
+                    imagenesVerificacion.map(img => compressImage(img.file, { maxWidth: 1280, quality: 0.8 }))
+                );
 
                 const uploadResponse = await fetch('/api/upload', {
                     method: 'POST',
@@ -288,16 +375,17 @@ export default function AlertasPendientesPage() {
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify({
-                        images: [base64Image],
+                        images: base64Images,
                         folder: 'caminatas/verificaciones-alertas',
                     }),
                 });
 
-                const uploadResult = await safeResponseJson<{ images: Array<{ url: string }> }>(uploadResponse);
-                if (!uploadResult.ok || !uploadResult.data?.images?.[0]?.url) {
-                    throw new Error(uploadResult.error || 'Error al subir imagen de verificación');
+                const uploadResult = await safeResponseJson<{ images: Array<{ url: string; publicId: string }> }>(uploadResponse);
+                if (!uploadResult.ok || !uploadResult.data?.images?.length) {
+                    throw new Error(uploadResult.error || 'Error al subir imágenes de verificación');
                 }
 
+                imagenesVerificacionSubidas = uploadResult.data.images;
                 imagenVerificacionUrl = uploadResult.data.images[0].url;
             }
 
@@ -309,6 +397,7 @@ export default function AlertasPendientesPage() {
                 body: JSON.stringify({
                     comentarioVerificacion,
                     imagenVerificacion: imagenVerificacionUrl,
+                    imagenesVerificacion: imagenesVerificacionSubidas,
                 }),
             });
 
@@ -316,7 +405,7 @@ export default function AlertasPendientesPage() {
                 alert('Reporte verificado y cerrado completamente');
                 setVerificandoItem(null);
                 setComentarioVerificacion('');
-                setImagenVerificacion(null);
+                limpiarImagenesVerificacion();
                 router.push('/');
                 return;
             } else {
@@ -541,6 +630,7 @@ export default function AlertasPendientesPage() {
                                                 <button
                                                     onClick={(e) => {
                                                         e.stopPropagation();
+                                                        limpiarImagenesCierre();
                                                         setSelectedItem({ type: 'reporte', item: reporte });
                                                     }}
                                                     className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700 transition-colors text-sm font-medium whitespace-nowrap"
@@ -597,6 +687,7 @@ export default function AlertasPendientesPage() {
                                                 <button
                                                     onClick={(e) => {
                                                         e.stopPropagation();
+                                                        limpiarImagenesCierre();
                                                         setSelectedItem({ type: 'tarjeta', item: tarjeta });
                                                     }}
                                                     className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition-colors text-sm font-medium whitespace-nowrap"
@@ -1265,16 +1356,17 @@ export default function AlertasPendientesPage() {
                                         <p className="text-gray-900 bg-white p-2 rounded border">{verificandoItem.comentarioCierre}</p>
                                     </div>
                                 )}
-                                {verificandoItem.imagenCierre && (
+                                {(verificandoItem.imagenesCierre?.length || verificandoItem.imagenCierre) && (
                                     <div className="col-span-2">
                                         <p className="text-blue-600 text-xs mb-2">Evidencia de Cierre</p>
-                                        <a href={verificandoItem.imagenCierre} target="_blank" rel="noopener noreferrer" className="block">
-                                            <img
-                                                src={verificandoItem.imagenCierre}
-                                                alt="Evidencia"
-                                                className="rounded-lg max-w-sm border hover:opacity-90 transition-opacity"
-                                            />
-                                        </a>
+                                        <ImageGallery
+                                            images={
+                                                verificandoItem.imagenesCierre?.length
+                                                    ? verificandoItem.imagenesCierre
+                                                    : [{ url: verificandoItem.imagenCierre!, publicId: '' }]
+                                            }
+                                            title={`Evidencia de cierre (${verificandoItem.imagenesCierre?.length || 1})`}
+                                        />
                                     </div>
                                 )}
                             </div>
@@ -1305,19 +1397,49 @@ export default function AlertasPendientesPage() {
                                 Imagen de Evidencia (Opcional)
                             </label>
                             <p className="text-xs text-gray-500 mb-2">
-                                Adjunta una foto que evidencie la verificación del cierre.
+                                Adjunta fotos que evidencien la verificación del cierre.
                             </p>
                             <input
                                 type="file"
                                 id="imagenVerificacion"
                                 accept="image/*"
-                                onChange={(e) => setImagenVerificacion(e.target.files?.[0] || null)}
+                                multiple
+                                onChange={handleImagenesVerificacionChange}
                                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-black"
                             />
-                            {imagenVerificacion && (
-                                <p className="text-sm text-green-600 mt-2">
-                                    ✓ Imagen seleccionada: {imagenVerificacion.name}
-                                </p>
+                            <p className="mt-2 text-xs text-gray-500">
+                                {imagenesVerificacion.length < MAX_IMAGENES_VERIFICACION
+                                    ? `Puedes agregar hasta ${MAX_IMAGENES_VERIFICACION - imagenesVerificacion.length} imágenes más (JPG, PNG, etc.)`
+                                    : `Alcanzaste el máximo de ${MAX_IMAGENES_VERIFICACION} imágenes`}
+                            </p>
+
+                            {imagenesVerificacion.length > 0 && (
+                                <div className="mt-3">
+                                    <p className="text-sm font-medium text-gray-700 mb-2">
+                                        Imágenes seleccionadas ({imagenesVerificacion.length}):
+                                    </p>
+                                    <div className="grid grid-cols-3 md:grid-cols-4 gap-3">
+                                        {imagenesVerificacion.map((imagen, index) => (
+                                            <div key={index} className="relative aspect-square rounded-lg overflow-hidden border border-gray-200">
+                                                <img
+                                                    src={imagen.previewUrl}
+                                                    alt={`Imagen ${index + 1}`}
+                                                    className="w-full h-full object-cover"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeImagenVerificacion(index)}
+                                                    className="absolute top-1 right-1 bg-black bg-opacity-60 text-white rounded-full p-1 hover:bg-red-600 transition-colors"
+                                                    title="Quitar imagen"
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
                             )}
                         </div>
 
@@ -1327,7 +1449,7 @@ export default function AlertasPendientesPage() {
                                 onClick={() => {
                                     setVerificandoItem(null);
                                     setComentarioVerificacion('');
-                                    setImagenVerificacion(null);
+                                    limpiarImagenesVerificacion();
                                 }}
                                 className="flex-1 bg-gray-200 text-gray-700 px-6 py-3 rounded-lg hover:bg-gray-300 transition-colors font-medium"
                                 disabled={submitting}
@@ -1339,7 +1461,7 @@ export default function AlertasPendientesPage() {
                                     setDevolviendo(verificandoItem);
                                     setVerificandoItem(null);
                                     setComentarioVerificacion('');
-                                    setImagenVerificacion(null);
+                                    limpiarImagenesVerificacion();
                                 }}
                                 className="flex-1 bg-amber-500 text-white px-6 py-3 rounded-lg hover:bg-amber-600 transition-colors font-medium"
                                 disabled={submitting}
@@ -1507,13 +1629,43 @@ export default function AlertasPendientesPage() {
                                 id="imagenCierre"
                                 type="file"
                                 accept="image/*"
-                                onChange={(e) => setImagenCierre(e.target.files?.[0] || null)}
+                                multiple
+                                onChange={handleImagenesCierreChange}
                                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent text-black file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100"
                             />
-                            {imagenCierre && (
-                                <p className="mt-2 text-sm text-gray-600">
-                                    Archivo seleccionado: {imagenCierre.name}
-                                </p>
+                            <p className="mt-2 text-xs text-gray-500">
+                                {imagenesCierre.length < MAX_IMAGENES_CIERRE
+                                    ? `Puedes agregar hasta ${MAX_IMAGENES_CIERRE - imagenesCierre.length} imágenes más (JPG, PNG, etc.)`
+                                    : `Alcanzaste el máximo de ${MAX_IMAGENES_CIERRE} imágenes`}
+                            </p>
+
+                            {imagenesCierre.length > 0 && (
+                                <div className="mt-3">
+                                    <p className="text-sm font-medium text-gray-700 mb-2">
+                                        Imágenes seleccionadas ({imagenesCierre.length}):
+                                    </p>
+                                    <div className="grid grid-cols-3 md:grid-cols-4 gap-3">
+                                        {imagenesCierre.map((imagen, index) => (
+                                            <div key={index} className="relative aspect-square rounded-lg overflow-hidden border border-gray-200">
+                                                <img
+                                                    src={imagen.previewUrl}
+                                                    alt={`Imagen ${index + 1}`}
+                                                    className="w-full h-full object-cover"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeImagenCierre(index)}
+                                                    className="absolute top-1 right-1 bg-black bg-opacity-60 text-white rounded-full p-1 hover:bg-red-600 transition-colors"
+                                                    title="Quitar imagen"
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
                             )}
                         </div>
 
@@ -1551,7 +1703,7 @@ export default function AlertasPendientesPage() {
                                 onClick={() => {
                                     setSelectedItem(null);
                                     setComentarioCierre('');
-                                    setImagenCierre(null);
+                                    limpiarImagenesCierre();
                                 }}
                                 className="flex-1 bg-gray-200 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-300 transition-colors"
                                 disabled={submitting}

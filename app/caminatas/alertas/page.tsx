@@ -19,9 +19,11 @@ interface Reporte {
     fechaCierre?: string | null;
     comentarioCierre?: string | null;
     imagenCierre?: string | null;
+    imagenesCierre?: Array<{ url: string; publicId: string }> | null;
     fechaVerificacion?: string | null;
     comentarioVerificacion?: string | null;
     imagenVerificacion?: string | null;
+    imagenesVerificacion?: Array<{ url: string; publicId: string }> | null;
     creadoPor: {
         id: number;
         name: string | null;
@@ -401,6 +403,7 @@ export default function AlertasPage() {
                     user: item.responsableVerificacion,
                     comment: item.comentarioVerificacion,
                     image: item.imagenVerificacion,
+                    images: item.imagenesVerificacion || undefined,
                     type: 'verification'
                 });
             }
@@ -415,6 +418,7 @@ export default function AlertasPage() {
                 user: item.responsableCierre,
                 comment: item.comentarioCierre,
                 image: item.imagenCierre,
+                images: item.imagenesCierre || undefined,
                 status: 'CERRADO',
                 type: 'closure'
             });

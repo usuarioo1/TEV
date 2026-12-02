@@ -19,9 +19,11 @@ interface ReportePeligro {
     fechaCierre?: string | null;
     comentarioCierre?: string | null;
     imagenCierre?: string | null;
+    imagenesCierre?: Array<{ url: string; publicId: string }> | null;
     fechaVerificacion?: string | null;
     comentarioVerificacion?: string | null;
     imagenVerificacion?: string | null;
+    imagenesVerificacion?: Array<{ url: string; publicId: string }> | null;
     creadoPor: { id: number; name: string | null; username: string; rol: string };
     responsableCierre?: { id: number; name: string | null; username: string } | null;
     responsableVerificacion?: { id: number; name: string | null; username: string } | null;
@@ -35,6 +37,7 @@ interface TarjetaStop {
     fechaCierre?: string | null;
     comentarioCierre?: string | null;
     imagenCierre?: string | null;
+    imagenesCierre?: Array<{ url: string; publicId: string }> | null;
     creadoPor: { id: number; name: string | null; username: string; rol: string };
     responsableCierre?: { id: number; name: string | null; username: string } | null;
 }
@@ -466,6 +469,7 @@ export default function DetalleCaminataPage() {
                     user: r.responsableCierre || undefined,
                     comment: r.comentarioCierre || undefined,
                     image: r.imagenCierre || undefined,
+                    images: r.imagenesCierre || undefined,
                     status: 'PENDIENTE_VERIFICACION',
                     type: 'status_change',
                 });
@@ -490,6 +494,7 @@ export default function DetalleCaminataPage() {
                         user: r.responsableVerificacion || undefined,
                         comment: r.comentarioVerificacion || undefined,
                         image: r.imagenVerificacion || undefined,
+                        images: r.imagenesVerificacion || undefined,
                         status: r.estado,
                         type: 'verification',
                     });
@@ -551,6 +556,7 @@ export default function DetalleCaminataPage() {
                     user: t.responsableCierre || undefined,
                     comment: t.comentarioCierre || undefined,
                     image: t.imagenCierre || undefined,
+                    images: t.imagenesCierre || undefined,
                     status: t.estado,
                     type: 'closure',
                 });

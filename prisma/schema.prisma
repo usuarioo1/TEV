@@ -275,10 +275,12 @@ model ReportePeligro {
   fechaCierre               DateTime?
   comentarioCierre          String?
   imagenCierre              String?
+  imagenesCierre            Json?
   responsableVerificacionId Int?
   fechaVerificacion         DateTime?
   comentarioVerificacion    String?
   imagenVerificacion        String?
+  imagenesVerificacion      Json?
   datos                     Json
   createdAt                 DateTime           @default(now())
   updatedAt                 DateTime           @updatedAt
@@ -297,6 +299,7 @@ model TarjetaStop {
   fechaCierre         DateTime?
   comentarioCierre    String?
   imagenCierre        String?
+  imagenesCierre      Json?
   datos               Json
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
