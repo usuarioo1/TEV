@@ -913,7 +913,18 @@ export default function DetalleCaminataPage() {
                         {/* Acciones */}
                         {canEdit && (
                             <div className="bg-white rounded-lg shadow p-6">
-                                <h2 className="text-lg font-semibold text-gray-900 mb-4">Acciones</h2>
+                                <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
+                                    Acciones
+                                    {caminata.estado === 'EN_PROCESO' && (
+                                        <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm font-semibold bg-blue-100 text-blue-800">
+                                            <span className="relative flex h-2.5 w-2.5">
+                                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-500 opacity-75"></span>
+                                                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-600"></span>
+                                            </span>
+                                            Caminata en curso
+                                        </span>
+                                    )}
+                                </h2>
                                 <div className="space-y-3">
                                     {canStartCaminata && (
                                         <button

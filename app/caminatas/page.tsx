@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useSession } from '@/app/context/SessionContext';
 import { safeResponseJson } from '@/lib/upload';
 import { getSantiagoDateKey } from '@/lib/date-chile';
+import { exportCaminataPdf } from '@/components/seccionReportarInicio/pdfExport';
 
 interface Caminata {
     id: number;
@@ -64,6 +65,18 @@ export default function CaminatasPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [eliminando, setEliminando] = useState<number | null>(null);
+    const [pdfLoading, setPdfLoading] = useState<number | null>(null);
+
+    const handleExportar = async (id: number) => {
+        setPdfLoading(id);
+        try {
+            await exportCaminataPdf(id);
+        } catch (err) {
+            alert(err instanceof Error ? err.message : 'Error al exportar la caminata');
+        } finally {
+            setPdfLoading(null);
+        }
+    };
 
     const puedeEliminar = userRole === 'prevencionista';
     const [fechaDesde, setFechaDesde] = useState('');
@@ -375,6 +388,7 @@ export default function CaminatasPage() {
                                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Inicio programado</th>
                                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Límite</th>
                                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Estado</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody className="bg-white divide-y divide-gray-200">
@@ -408,6 +422,18 @@ export default function CaminatasPage() {
                                                         Próxima
                                                     </span>
                                                 )}
+                                            </td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm">
+                                                <button
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleExportar(caminata.id);
+                                                    }}
+                                                    disabled={pdfLoading === caminata.id}
+                                                    className="inline-flex items-center px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-medium disabled:opacity-50 transition-colors"
+                                                >
+                                                    {pdfLoading === caminata.id ? 'Generando...' : 'Exportar'}
+                                                </button>
                                             </td>
                                         </tr>
                                     ))}
@@ -483,6 +509,17 @@ export default function CaminatasPage() {
                                                 {eliminando === caminata.id ? 'Eliminando...' : 'Eliminar'}
                                             </button>
                                         )}
+                                        <button
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                handleExportar(caminata.id);
+                                            }}
+                                            disabled={pdfLoading === caminata.id}
+                                            className="inline-flex items-center px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-medium disabled:opacity-50 transition-colors"
+                                        >
+                                            {pdfLoading === caminata.id ? 'Generando...' : 'Exportar'}
+                                        </button>
                                     </div>
                                 </div>
 

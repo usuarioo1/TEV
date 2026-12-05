@@ -334,7 +334,7 @@ export async function exportDetailPdf(
     if (!response.ok) throw new Error('No se pudo obtener los datos del registro');
     const { alerta } = await response.json();
 
-    const { pdf, Document, Page, Text, View, StyleSheet } = await import('@react-pdf/renderer');
+    const { pdf, Document, Page, Text, View, StyleSheet, Image } = await import('@react-pdf/renderer');
 
     const datos = alerta.datos || {};
     const zona = alerta.caminata?.zona || datos.zonas || null;
@@ -354,6 +354,54 @@ export async function exportDetailPdf(
         'control-art': 'Control de Calidad ART',
     };
     const title = tipoLabels[tipo] || 'Alerta de Seguridad';
+
+    // ─── Imágenes de evidencia ───
+    const extraerUrls = (lista: unknown): string[] => {
+        if (!Array.isArray(lista)) return [];
+        const urls: string[] = [];
+        for (const img of lista) {
+            const url = (img as { url?: unknown })?.url;
+            if (typeof url === 'string' && url.length > 0) urls.push(url);
+        }
+        return urls;
+    };
+
+    const imagenesCreacion = extraerUrls(datos.imagenes);
+    const imagenesCierre = Array.from(new Set(
+        extraerUrls(alerta.imagenesCierre)
+            .concat(typeof alerta.imagenCierre === 'string' && alerta.imagenCierre ? [alerta.imagenCierre] : [])
+    ));
+    const imagenesVerificacion = Array.from(new Set(
+        extraerUrls(alerta.imagenesVerificacion)
+            .concat(typeof alerta.imagenVerificacion === 'string' && alerta.imagenVerificacion ? [alerta.imagenVerificacion] : [])
+    ));
+
+    const toDataUri = async (url: string): Promise<string | null> => {
+        try {
+            const res = await fetch(url);
+            if (!res.ok) return null;
+            const blob = await res.blob();
+            return await new Promise<string | null>((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result as string);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(blob);
+            });
+        } catch {
+            return null;
+        }
+    };
+
+    const cargarImagenes = async (urls: string[]): Promise<string[]> => {
+        const resultados = await Promise.all(urls.map(u => toDataUri(u)));
+        return resultados.filter((d): d is string => d !== null);
+    };
+
+    const [imgsCreacion, imgsCierre, imgsVerificacion] = await Promise.all([
+        cargarImagenes(imagenesCreacion),
+        cargarImagenes(imagenesCierre),
+        cargarImagenes(imagenesVerificacion),
+    ]);
 
     // Construir eventos del timeline
     interface TLEvent { color: string; title: string; by?: string; date?: string; comment?: string; }
@@ -452,6 +500,9 @@ export async function exportDetailPdf(
         commentAuthor: { fontSize: 8, color: '#475569', marginBottom: 4 },
         commentText: { fontSize: 9, color: '#0f172a', lineHeight: 1.4 },
         noCommentText: { fontSize: 8, color: '#94a3b8', fontStyle: 'italic' },
+        // Estilos para evidencia fotográfica
+        evidenciaGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+        evidenciaImagen: { width: '48%', height: 150, objectFit: 'cover', borderRadius: 4, marginRight: '2%', marginBottom: 8 },
     });
 
     const DOT_STYLES: Record<string, any> = {
@@ -485,6 +536,18 @@ export async function exportDetailPdf(
             ))}
         </View>
     );
+
+    const EvidenciaSection = ({ titulo, imagenes }: { titulo: string; imagenes: string[] }) =>
+        imagenes.length > 0 ? (
+            <View style={styles.sectionBox}>
+                <Text style={styles.sectionTitle}>{titulo} ({imagenes.length})</Text>
+                <View style={styles.evidenciaGrid}>
+                    {imagenes.map((src, i) => (
+                        <Image key={i} src={src} style={styles.evidenciaImagen} />
+                    ))}
+                </View>
+            </View>
+        ) : null;
 
     const footerText = `Documento generado automáticamente · Sistema de Gestión de Seguridad · ${fmtDate(new Date().toISOString())}`;
 
@@ -589,6 +652,10 @@ export async function exportDetailPdf(
                         )}
                     </View>
 
+                    <EvidenciaSection titulo="Evidencia Fotográfica — Reporte Inicial" imagenes={imgsCreacion} />
+                    <EvidenciaSection titulo="Evidencia Fotográfica — Cierre" imagenes={imgsCierre} />
+                    <EvidenciaSection titulo="Evidencia Fotográfica — Verificación" imagenes={imgsVerificacion} />
+
                     <TimelineSection />
 
                     <Text style={styles.footer}>{footerText}</Text>
@@ -660,6 +727,9 @@ export async function exportDetailPdf(
                         )}
                     </View>
 
+                    <EvidenciaSection titulo="Evidencia Fotográfica — Reporte Inicial" imagenes={imgsCreacion} />
+                    <EvidenciaSection titulo="Evidencia Fotográfica — Cierre" imagenes={imgsCierre} />
+
                     <TimelineSection />
 
                     <Text style={styles.footer}>{footerText}</Text>
@@ -730,6 +800,8 @@ export async function exportDetailPdf(
                         </View>
                     )}
 
+                    <EvidenciaSection titulo="Evidencia Fotográfica — Registro" imagenes={imgsCreacion} />
+
                     <TimelineSection />
 
                     <Text style={styles.footer}>{footerText}</Text>
@@ -743,6 +815,304 @@ export async function exportDetailPdf(
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = `${tipo}-${id}.pdf`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+}
+
+/* ─── EXPORT CAMINATA COMPLETA (/caminatas) ─── */
+export async function exportCaminataPdf(id: number) {
+    const response = await fetch(`/api/caminatas/${id}`);
+    if (!response.ok) throw new Error('No se pudo obtener la caminata');
+    const caminata = await response.json();
+
+    const { pdf, Document, Page, Text, View, StyleSheet, Image } = await import('@react-pdf/renderer');
+
+    const fmt = (value?: string | null) => {
+        if (!value) return 'N/A';
+        try {
+            return new Date(value).toLocaleString('es-CL', {
+                day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+            });
+        } catch {
+            return value;
+        }
+    };
+
+    const tieneAlertas = (caminata.reportesPeligro?.length || 0) + (caminata.tarjetasStop?.length || 0) > 0;
+
+    const nombreUser = (u?: { name?: string | null; username: string } | null) =>
+        u ? (u.name || u.username) : 'N/A';
+
+    // ─── Timeline compacto ───
+    interface TLEvent { color: string; title: string; by?: string; date?: string; comment?: string; }
+    const events: TLEvent[] = [];
+
+    events.push({
+        color: 'blue',
+        title: 'Caminata Creada',
+        by: nombreUser(caminata.coordinador),
+        date: fmt(caminata.fechaCreacion),
+    });
+    events.push({
+        color: 'orange',
+        title: 'Asignada a',
+        by: nombreUser(caminata.asignado),
+    });
+    if (caminata.acompanante) {
+        events.push({
+            color: 'purple',
+            title: 'Acompañante designado',
+            by: nombreUser(caminata.acompanante),
+        });
+    }
+
+    (caminata.reportesPeligro || []).forEach((r: any) => {
+        const d = r.datos || {};
+        events.push({
+            color: 'orange',
+            title: `Reporte de Peligro: ${d.tipoPeligro || '#' + r.id}`,
+            by: nombreUser(r.creadoPor),
+            date: fmt(r.createdAt),
+        });
+        if (r.fechaCierre) {
+            events.push({
+                color: 'green',
+                title: 'Medidas Correctivas Implementadas',
+                by: nombreUser(r.responsableCierre),
+                date: fmt(r.fechaCierre),
+                comment: r.comentarioCierre || undefined,
+            });
+        }
+        if (r.fechaVerificacion) {
+            events.push({
+                color: 'emerald',
+                title: 'Verificación Realizada',
+                by: nombreUser(r.responsableVerificacion),
+                date: fmt(r.fechaVerificacion),
+                comment: r.comentarioVerificacion || undefined,
+            });
+        }
+    });
+
+    (caminata.tarjetasStop || []).forEach((t: any) => {
+        const d = t.datos || {};
+        events.push({
+            color: 'red',
+            title: `Tarjeta Alto/Stop: ${d.causa || d.motivoAplicacionFinal || '#' + t.id}`,
+            by: nombreUser(t.creadoPor),
+            date: fmt(t.createdAt),
+        });
+        if (t.fechaCierre) {
+            events.push({
+                color: 'green',
+                title: 'Tarjeta Cerrada',
+                by: nombreUser(t.responsableCierre),
+                date: fmt(t.fechaCierre),
+                comment: t.comentarioCierre || undefined,
+            });
+        }
+    });
+
+    (caminata.controlesCalidadART || []).forEach((c: any, idx: number) => {
+        events.push({
+            color: 'green',
+            title: `Control de Calidad ART #${idx + 1}`,
+            by: nombreUser(c.creadoPor),
+            date: fmt(c.createdAt),
+        });
+    });
+
+    const estadoFinal = caminata.estado === 'COMPLETADA'
+        ? { color: 'green', title: 'Caminata Completada', date: fmt(caminata.fechaCompletacion || caminata.updatedAt) }
+        : caminata.estado === 'CANCELADA'
+            ? { color: 'red', title: 'Caminata Cancelada', date: fmt(caminata.fechaCompletacion || caminata.updatedAt) }
+            : { color: 'blue', title: 'Caminata en Proceso', date: undefined };
+    events.push(estadoFinal as TLEvent);
+
+    // ─── Evidencias fotográficas ───
+    const extraerUrls = (lista: unknown): string[] => {
+        if (!Array.isArray(lista)) return [];
+        const urls: string[] = [];
+        for (const img of lista) {
+            const url = (img as { url?: unknown })?.url;
+            if (typeof url === 'string' && url.length > 0) urls.push(url);
+        }
+        return urls;
+    };
+
+    const toDataUri = async (url: string): Promise<string | null> => {
+        try {
+            const res = await fetch(url);
+            if (!res.ok) return null;
+            const blob = await res.blob();
+            return await new Promise<string | null>((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result as string);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(blob);
+            });
+        } catch {
+            return null;
+        }
+    };
+
+    const cargarImagenes = async (urls: string[]): Promise<string[]> => {
+        const resultados = await Promise.all(urls.map(u => toDataUri(u)));
+        return resultados.filter((d): d is string => d !== null);
+    };
+
+    const urlsObservaciones = extraerUrls(caminata.observacionesImagenes);
+    const urlsCreacion: string[] = [];
+    const urlsCierre: string[] = [];
+    const urlsVerificacion: string[] = [];
+    (caminata.reportesPeligro || []).forEach((r: any) => {
+        const d = r.datos || {};
+        urlsCreacion.push(...extraerUrls(d.imagenes));
+        if (Array.isArray(r.imagenesCierre) && r.imagenesCierre.length > 0) {
+            urlsCierre.push(...extraerUrls(r.imagenesCierre));
+        } else if (typeof r.imagenCierre === 'string' && r.imagenCierre) {
+            urlsCierre.push(r.imagenCierre);
+        }
+        if (Array.isArray(r.imagenesVerificacion) && r.imagenesVerificacion.length > 0) {
+            urlsVerificacion.push(...extraerUrls(r.imagenesVerificacion));
+        } else if (typeof r.imagenVerificacion === 'string' && r.imagenVerificacion) {
+            urlsVerificacion.push(r.imagenVerificacion);
+        }
+    });
+    (caminata.tarjetasStop || []).forEach((t: any) => {
+        if (Array.isArray(t.imagenesCierre) && t.imagenesCierre.length > 0) {
+            urlsCierre.push(...extraerUrls(t.imagenesCierre));
+        } else if (typeof t.imagenCierre === 'string' && t.imagenCierre) {
+            urlsCierre.push(t.imagenCierre);
+        }
+    });
+
+    const [imgsObservaciones, imgsCreacion, imgsCierre, imgsVerificacion] = await Promise.all([
+        cargarImagenes(urlsObservaciones),
+        cargarImagenes(urlsCreacion),
+        cargarImagenes(urlsCierre),
+        cargarImagenes(urlsVerificacion),
+    ]);
+
+    const styles = StyleSheet.create({
+        page: { padding: 30, fontSize: 9, fontFamily: 'Helvetica', backgroundColor: '#f8fafc' },
+        header: { backgroundColor: '#0e7490', padding: 14, borderRadius: 6, marginBottom: 14 },
+        headerTitle: { fontSize: 16, color: '#ffffff', fontFamily: 'Helvetica-Bold' },
+        headerSub: { fontSize: 9, color: '#a5f3fc', marginTop: 3 },
+        sectionBox: { backgroundColor: '#ffffff', borderRadius: 5, padding: 10, marginBottom: 10, border: '1pt solid #e2e8f0' },
+        sectionTitle: { fontSize: 10, fontFamily: 'Helvetica-Bold', color: '#0f172a', marginBottom: 7, paddingBottom: 4, borderBottom: '1pt solid #e2e8f0' },
+        grid: { flexDirection: 'row', flexWrap: 'wrap' },
+        gridItem: { width: '33%', marginBottom: 6, paddingRight: 6 },
+        gridItemHalf: { width: '50%', marginBottom: 6, paddingRight: 6 },
+        gridItemFull: { width: '100%', marginBottom: 6, paddingRight: 6 },
+        label: { fontSize: 7, color: '#64748b', marginBottom: 1 },
+        value: { fontSize: 9, color: '#0f172a' },
+        dotRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
+        dotLabel: { flexDirection: 'column', flex: 1 },
+        timelineTitle: { fontSize: 9, fontFamily: 'Helvetica-Bold', color: '#0f172a' },
+        timelineBy: { fontSize: 8, color: '#475569', marginTop: 1 },
+        timelineDate: { fontSize: 7, color: '#94a3b8', marginTop: 1 },
+        timelineComment: { fontSize: 8, color: '#374151', marginTop: 2, fontStyle: 'italic' },
+        dot_blue: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#3b82f6', marginRight: 6, marginTop: 1 },
+        dot_orange: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#f97316', marginRight: 6, marginTop: 1 },
+        dot_purple: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#a855f7', marginRight: 6, marginTop: 1 },
+        dot_green: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#22c55e', marginRight: 6, marginTop: 1 },
+        dot_emerald: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#10b981', marginRight: 6, marginTop: 1 },
+        dot_red: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#ef4444', marginRight: 6, marginTop: 1 },
+        evidenciaGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+        evidenciaImagen: { width: '48%', height: 150, objectFit: 'cover', borderRadius: 4, marginRight: '2%', marginBottom: 8 },
+        footer: { marginTop: 10, borderTop: '1pt solid #e2e8f0', paddingTop: 6, fontSize: 7, color: '#94a3b8', textAlign: 'center' },
+    });
+
+    const DOT_STYLES: Record<string, any> = {
+        blue: styles.dot_blue,
+        orange: styles.dot_orange,
+        purple: styles.dot_purple,
+        green: styles.dot_green,
+        emerald: styles.dot_emerald,
+        red: styles.dot_red,
+    };
+
+    const GItem = ({ label, value, half, full }: { label: string; value?: string | null; half?: boolean; full?: boolean }) => (
+        <View style={full ? styles.gridItemFull : half ? styles.gridItemHalf : styles.gridItem}>
+            <Text style={styles.label}>{label}</Text>
+            <Text style={styles.value}>{value || '-'}</Text>
+        </View>
+    );
+
+    const EvidenciaSection = ({ titulo, imagenes }: { titulo: string; imagenes: string[] }) =>
+        imagenes.length > 0 ? (
+            <View style={styles.sectionBox}>
+                <Text style={styles.sectionTitle}>{titulo} ({imagenes.length})</Text>
+                <View style={styles.evidenciaGrid}>
+                    {imagenes.map((src, i) => (
+                        <Image key={i} src={src} style={styles.evidenciaImagen} />
+                    ))}
+                </View>
+            </View>
+        ) : null;
+
+    const doc = (
+        <Document>
+            <Page size="A4" style={styles.page}>
+                <View style={styles.header}>
+                    <Text style={styles.headerTitle}>Caminata de Seguridad — {caminata.codigo}</Text>
+                    <Text style={styles.headerSub}>
+                        Estado: {caminata.estado.replace('_', ' ')}  ·  Generado: {fmt(new Date().toISOString())}
+                    </Text>
+                </View>
+
+                <View style={styles.sectionBox}>
+                    <Text style={styles.sectionTitle}>Información General</Text>
+                    <View style={styles.grid}>
+                        <GItem label="Actividad" value={caminata.actividad} full />
+                        <GItem label="Zona" value={caminata.zona} />
+                        <GItem label="Faena" value={caminata.faena} />
+                        <GItem label="Empresa" value={caminata.empresa?.nombre} />
+                        <GItem label="Coordinador" value={nombreUser(caminata.coordinador)} />
+                        <GItem label="Asignado a" value={nombreUser(caminata.asignado)} />
+                        <GItem label="Acompañante" value={caminata.acompanante ? nombreUser(caminata.acompanante) : undefined} />
+                        <GItem label="Fecha de Creación" value={fmt(caminata.fechaCreacion)} />
+                        <GItem label="Inicio Programado" value={caminata.fechaProgramada ? fmt(caminata.fechaProgramada) : undefined} />
+                        <GItem label="Fecha Límite" value={caminata.fechaLimite ? fmt(caminata.fechaLimite) : undefined} />
+                        <GItem label="Fecha de Completación" value={caminata.fechaCompletacion ? fmt(caminata.fechaCompletacion) : undefined} />
+                        <GItem label="Alertas registradas" value={tieneAlertas ? 'Sí' : 'No'} />
+                    </View>
+                    {caminata.observaciones && (
+                        <GItem label="Observaciones" value={caminata.observaciones} full />
+                    )}
+                </View>
+
+                <EvidenciaSection titulo="Evidencia Fotográfica — Observaciones" imagenes={imgsObservaciones} />
+                <EvidenciaSection titulo="Evidencia Fotográfica — Reportes (creación)" imagenes={imgsCreacion} />
+                <EvidenciaSection titulo="Evidencia Fotográfica — Cierres" imagenes={imgsCierre} />
+                <EvidenciaSection titulo="Evidencia Fotográfica — Verificaciones" imagenes={imgsVerificacion} />
+
+                <View style={styles.sectionBox}>
+                    <Text style={styles.sectionTitle}>Timeline del Proceso</Text>
+                    {events.map((ev, i) => (
+                        <View key={i} style={styles.dotRow}>
+                            <View style={DOT_STYLES[ev.color] || styles.dot_blue} />
+                            <View style={styles.dotLabel}>
+                                <Text style={styles.timelineTitle}>{ev.title}</Text>
+                                {ev.by ? <Text style={styles.timelineBy}>Por: {ev.by}</Text> : null}
+                                {ev.comment ? <Text style={styles.timelineComment}>{ev.comment}</Text> : null}
+                                {ev.date ? <Text style={styles.timelineDate}>{ev.date}</Text> : null}
+                            </View>
+                        </View>
+                    ))}
+                </View>
+
+                <Text style={styles.footer}>Documento generado automáticamente · Sistema de Gestión de Seguridad · {fmt(new Date().toISOString())}</Text>
+            </Page>
+        </Document>
+    );
+
+    const blob = await pdf(doc).toBlob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `caminata-${caminata.codigo || id}.pdf`;
     anchor.click();
     URL.revokeObjectURL(url);
 }
